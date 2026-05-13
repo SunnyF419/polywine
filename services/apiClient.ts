@@ -1,6 +1,7 @@
 import { BuddyMessage, BuddyProfile, TastingNote, UserProfile } from '../types';
 
-const API_BASE_URL = '';
+const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '');
+const API_TIMEOUT_MS = Number(import.meta.env.VITE_API_TIMEOUT_MS || 15000);
 const TOKEN_KEY = 'polyu_wine_token';
 
 type AuthResponse = {
@@ -9,15 +10,31 @@ type AuthResponse = {
 };
 
 const request = async <T>(path: string, options: RequestInit = {}): Promise<T> => {
+  if (import.meta.env.PROD && !API_BASE_URL) {
+    throw new Error('Production API URL is not configured. Set VITE_API_BASE_URL before building this app.');
+  }
   const token = localStorage.getItem(TOKEN_KEY);
-  const response = await fetch(`${API_BASE_URL}${path}`, {
-    ...options,
-    headers: {
-      'Content-Type': 'application/json',
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      ...(options.headers || {})
+  const controller = new AbortController();
+  const timeout = window.setTimeout(() => controller.abort(), API_TIMEOUT_MS);
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE_URL}${path}`, {
+      ...options,
+      signal: controller.signal,
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...(options.headers || {})
+      }
+    });
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'AbortError') {
+      throw new Error('The server took too long to respond. Please try again.');
     }
-  });
+    throw new Error('Could not reach the PolyWine server. Please check your connection and try again.');
+  } finally {
+    window.clearTimeout(timeout);
+  }
 
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
@@ -36,7 +53,7 @@ export const authApi = {
     localStorage.setItem(TOKEN_KEY, data.token);
     return data.user;
   },
-  async register(profile: Partial<UserProfile> & { email: string; password: string }) {
+  async register(profile: Partial<UserProfile> & { email: string; password: string; legalDrinkingAgeAccepted: boolean }) {
     const data = await request<AuthResponse>('/api/auth/register', {
       method: 'POST',
       body: JSON.stringify(profile)

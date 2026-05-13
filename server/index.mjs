@@ -7,13 +7,21 @@ import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const rootDir = resolve(__dirname, '..');
-const dataDir = join(rootDir, 'data');
+const dataDir = process.env.DATA_DIR ? resolve(process.env.DATA_DIR) : join(rootDir, 'data');
+const databasePath = process.env.DATABASE_PATH ? resolve(process.env.DATABASE_PATH) : join(dataDir, 'polywine.sqlite');
 const publicDir = join(rootDir, 'dist');
 const port = Number(process.env.PORT || 8787);
+const maxBodyBytes = Number(process.env.MAX_BODY_BYTES || 10 * 1024 * 1024);
 const shouldServeStatic = process.env.NODE_ENV === 'production' || existsSync(publicDir);
+const corsOrigins = (process.env.CORS_ORIGIN || 'https://polywine.vercel.app,capacitor://localhost,ionic://localhost,http://localhost:3000')
+  .split(',')
+  .map((origin) => origin.trim())
+  .filter(Boolean);
+const adminToken = process.env.ADMIN_TOKEN || '';
+const maxImageDataUrlBytes = Number(process.env.MAX_IMAGE_DATA_URL_BYTES || 6 * 1024 * 1024);
 
-mkdirSync(dataDir, { recursive: true });
-const db = new DatabaseSync(join(dataDir, 'polywine.sqlite'));
+mkdirSync(dirname(databasePath), { recursive: true });
+const db = new DatabaseSync(databasePath);
 db.exec('PRAGMA foreign_keys = ON');
 
 db.exec(`
@@ -29,6 +37,7 @@ CREATE TABLE IF NOT EXISTS users (
   favorite_grapes TEXT,
   bio TEXT NOT NULL,
   avatar_url TEXT NOT NULL,
+  legal_age_confirmed_at INTEGER,
   created_at INTEGER NOT NULL
 );
 
@@ -75,6 +84,8 @@ CREATE TABLE IF NOT EXISTS reports (
   reason TEXT NOT NULL,
   details TEXT,
   status TEXT NOT NULL DEFAULT 'open',
+  reviewed_at INTEGER,
+  reviewer_note TEXT,
   created_at INTEGER NOT NULL
 );
 
@@ -85,6 +96,13 @@ CREATE TABLE IF NOT EXISTS blocks (
   PRIMARY KEY (blocker_id, blocked_id)
 );
 `);
+
+const reportColumns = new Set(db.prepare('PRAGMA table_info(reports)').all().map((column) => column.name));
+if (!reportColumns.has('reviewed_at')) db.exec('ALTER TABLE reports ADD COLUMN reviewed_at INTEGER');
+if (!reportColumns.has('reviewer_note')) db.exec('ALTER TABLE reports ADD COLUMN reviewer_note TEXT');
+
+const userColumns = new Set(db.prepare('PRAGMA table_info(users)').all().map((column) => column.name));
+if (!userColumns.has('legal_age_confirmed_at')) db.exec('ALTER TABLE users ADD COLUMN legal_age_confirmed_at INTEGER');
 
 const id = () => randomBytes(16).toString('hex');
 const hashPassword = (password) => {
@@ -99,26 +117,31 @@ const verifyPassword = (password, stored) => {
   return actual.length === expected.length && timingSafeEqual(actual, expected);
 };
 
+const allowSeedData = process.env.ENABLE_SEED === 'true'
+  || (process.env.NODE_ENV !== 'production' && process.env.ENABLE_SEED !== 'false');
+const seedDemoPassword = process.env.SEED_DEMO_PASSWORD;
 const count = db.prepare('SELECT COUNT(*) AS count FROM users').get().count;
-if (count === 0) {
+if (allowSeedData && count === 0 && seedDemoPassword) {
   const seedUsers = [
-    ['seed-1', 'sarah@polyu.edu.hk', 'Sarah L.', 'Student', 'Hotel Management', 'Year 2', 'Red', 'Sangiovese, Nebbiolo', 'Exploring bold reds from Tuscany.', 'https://picsum.photos/seed/sarah/200/200'],
-    ['seed-2', 'wong@polyu.edu.hk', 'Prof. Wong', 'Staff', 'Engineering', 'Faculty', 'White', 'Riesling, Gruner Veltliner', 'Collector of German Rieslings.', 'https://picsum.photos/seed/wong/200/200'],
-    ['seed-3', 'david@polyu.edu.hk', 'David C.', 'Alumni', 'Design', 'Graduated', 'Sparkling', 'Chardonnay, Pinot Noir', 'Champagne always tastes better with friends.', 'https://picsum.photos/seed/david/200/200'],
-    ['seed-4', 'emily@polyu.edu.hk', 'Emily Z.', 'Student', 'Business', 'Year 3', 'Rose', 'Grenache, Syrah', 'Love summer wines and rooftops.', 'https://picsum.photos/seed/emily/200/200']
+    ['seed-1', 'sarah@polyu.edu.hk', 'Sarah L.', 'Student', 'Hotel Management', 'Year 2', 'Red', 'Sangiovese, Nebbiolo', 'Exploring bold reds from Tuscany.', '/icons/icon.svg'],
+    ['seed-2', 'wong@polyu.edu.hk', 'Prof. Wong', 'Staff', 'Engineering', 'Faculty', 'White', 'Riesling, Gruner Veltliner', 'Collector of German Rieslings.', '/icons/icon.svg'],
+    ['seed-3', 'david@polyu.edu.hk', 'David C.', 'Alumni', 'Design', 'Graduated', 'Sparkling', 'Chardonnay, Pinot Noir', 'Champagne always tastes better with friends.', '/icons/icon.svg'],
+    ['seed-4', 'emily@polyu.edu.hk', 'Emily Z.', 'Student', 'Business', 'Year 3', 'Rose', 'Grenache, Syrah', 'Love summer wines and rooftops.', '/icons/icon.svg']
   ];
   const insertUser = db.prepare(`INSERT INTO users
-    (id, email, password_hash, name, role, major, year, favorite_wine, favorite_grapes, bio, avatar_url, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+    (id, email, password_hash, name, role, major, year, favorite_wine, favorite_grapes, bio, avatar_url, legal_age_confirmed_at, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
   const insertNote = db.prepare(`INSERT INTO tasting_notes
     (id, user_id, wine_name, producer, vintage, region, rating, notes, image_url, created_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
   const now = Date.now();
   for (const user of seedUsers) {
-    insertUser.run(...user.slice(0, 2), hashPassword('polywine123'), ...user.slice(2), now);
+    insertUser.run(...user.slice(0, 2), hashPassword(seedDemoPassword), ...user.slice(2), now, now);
   }
   insertNote.run('note-1', 'seed-2', 'Bordeaux 2015', 'Chateau Campus', '2015', 'Bordeaux', 4, 'Notes of leather, cherry and cedar with a polished finish.', null, now - 3600000);
   insertNote.run('note-2', 'seed-1', 'Chianti Classico', 'Castello PolyU', '2020', 'Tuscany', 5, 'Bright acidity, red cherry and savory herbs. Great with tomato-based dishes.', null, now - 7200000);
+} else if (allowSeedData && count === 0) {
+  console.warn('Seed data skipped. Set SEED_DEMO_PASSWORD for local development seed accounts.');
 }
 
 const json = (res, status, payload) => {
@@ -126,18 +149,97 @@ const json = (res, status, payload) => {
   res.writeHead(status, {
     'Content-Type': 'application/json; charset=utf-8',
     'Content-Length': Buffer.byteLength(body),
-    'Access-Control-Allow-Origin': '*',
-    'Access-Control-Allow-Headers': 'Content-Type, Authorization',
-    'Access-Control-Allow-Methods': 'GET,POST,PUT,DELETE,OPTIONS'
   });
   res.end(body);
 };
 
+const applyCors = (req, res) => {
+  const origin = req.headers.origin;
+  const allowedOrigin = origin && (corsOrigins.includes(origin) || corsOrigins.includes('*'))
+    ? origin
+    : corsOrigins[0];
+  res.setHeader('Access-Control-Allow-Origin', allowedOrigin);
+  res.setHeader('Vary', 'Origin');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Admin-Token');
+  res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PATCH,PUT,DELETE,OPTIONS');
+};
+
+const validationError = (message) => {
+  const error = new Error(message);
+  error.statusCode = 400;
+  return error;
+};
+
+const blockedTextPatterns = [
+  /https?:\/\/\S+.*https?:\/\/\S+.*https?:\/\/\S+/i,
+  /\b(?:buy|sell|sale|deliver|delivery|ship|shipping)\s+(?:alcohol|wine|liquor|beer|spirits)\b/i,
+  /\b(?:alcohol|wine|liquor|beer|spirits)\s+(?:for\s+sale|delivery|shipping|pickup)\b/i,
+  /\b(?:underage|minor|kids?)\s+(?:drinking|alcohol|wine|liquor|beer)\b/i,
+  /\b(?:fake\s*id|no\s*id|without\s*id)\b/i,
+  /\b(?:hate\s+speech|kill\s+yourself|sexual\s+content|explicit\s+content)\b/i,
+  /\b(?:harass|stalk|threaten)\b/i,
+  /\b(?:spam|promo\s+code|free\s+money|casino|crypto\s+giveaway)\b/i
+];
+
+const normalizeText = (value) => String(value || '').replace(/\s+/g, ' ').trim();
+
+const validateText = (value, { label, max = 500, required = false } = {}) => {
+  const text = normalizeText(value);
+  if (required && !text) throw validationError(`${label} is required`);
+  if (text.length > max) throw validationError(`${label} must be ${max} characters or less`);
+  const urlCount = (text.match(/https?:\/\/|www\./gi) || []).length;
+  if (urlCount > 2) throw validationError(`${label} contains too many links`);
+  if (blockedTextPatterns.some((pattern) => pattern.test(text))) {
+    throw validationError(`${label} appears to violate the community guidelines`);
+  }
+  return text;
+};
+
+const validateImageDataUrl = (value, label) => {
+  if (!value) return '';
+  const image = String(value);
+  if (!image.startsWith('data:image/')) throw validationError(`${label} must be an uploaded image`);
+  if (!/^data:image\/(png|jpeg|jpg|webp);base64,/i.test(image)) {
+    throw validationError(`${label} must be a PNG, JPEG, or WEBP image`);
+  }
+  if (Buffer.byteLength(image, 'utf8') > maxImageDataUrlBytes) {
+    throw validationError(`${label} is too large`);
+  }
+  return image;
+};
+
+const requireAdmin = (req, res) => {
+  if (!adminToken) {
+    json(res, 503, { error: 'Admin moderation is not configured' });
+    return false;
+  }
+  if (req.headers['x-admin-token'] !== adminToken) {
+    json(res, 401, { error: 'Admin authentication required' });
+    return false;
+  }
+  return true;
+};
+
 const readBody = async (req) => {
   const chunks = [];
-  for await (const chunk of req) chunks.push(chunk);
+  let size = 0;
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size > maxBodyBytes) {
+      const error = new Error('Request body too large');
+      error.statusCode = 413;
+      throw error;
+    }
+    chunks.push(chunk);
+  }
   if (!chunks.length) return {};
-  return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  try {
+    return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  } catch {
+    const error = new Error('Invalid JSON body');
+    error.statusCode = 400;
+    throw error;
+  }
 };
 
 const publicUser = (row) => row && ({
@@ -250,29 +352,93 @@ const handleApi = async (req, res, path) => {
     return json(res, 200, { ok: true, app: 'polywine' });
   }
 
+  if (req.method === 'GET' && path === '/api/admin/reports') {
+    if (!requireAdmin(req, res)) return;
+    const reports = db.prepare(`
+      SELECT reports.*, users.email AS reporter_email, users.name AS reporter_name
+      FROM reports
+      LEFT JOIN users ON users.id = reports.reporter_id
+      ORDER BY reports.created_at DESC
+      LIMIT 100
+    `).all();
+    return json(res, 200, {
+      reports: reports.map((report) => ({
+        id: report.id,
+        reporterUserId: report.reporter_id,
+        reporterEmail: report.reporter_email,
+        reporterName: report.reporter_name,
+        targetType: report.target_type,
+        targetId: report.target_id,
+        reason: report.reason,
+        details: report.details,
+        status: report.status,
+        createdAt: report.created_at,
+        reviewedAt: report.reviewed_at,
+        reviewerNote: report.reviewer_note
+      }))
+    });
+  }
+
+  if (req.method === 'PATCH' && path.startsWith('/api/admin/reports/')) {
+    if (!requireAdmin(req, res)) return;
+    const reportId = decodeURIComponent(path.split('/')[4] || '');
+    const body = await readBody(req);
+    const allowedStatuses = new Set(['open', 'reviewing', 'resolved', 'dismissed']);
+    const status = normalizeText(body.status || 'reviewing');
+    if (!allowedStatuses.has(status)) return json(res, 400, { error: 'Invalid report status' });
+    const reviewerNote = validateText(body.reviewerNote || '', {
+      label: 'Reviewer note',
+      max: 1000,
+      required: false
+    });
+    const report = db.prepare('SELECT * FROM reports WHERE id = ?').get(reportId);
+    if (!report) return json(res, 404, { error: 'Report not found' });
+    if (body.action === 'delete_target') {
+      if (report.target_type === 'tasting_note') {
+        db.prepare('DELETE FROM tasting_notes WHERE id = ?').run(report.target_id);
+      } else if (report.target_type === 'message') {
+        db.prepare('DELETE FROM buddy_messages WHERE id = ?').run(report.target_id);
+      } else if (report.target_type === 'user') {
+        db.prepare('DELETE FROM users WHERE id = ?').run(report.target_id);
+      } else {
+        return json(res, 400, { error: 'This report target cannot be deleted' });
+      }
+    }
+    const result = db.prepare(`
+      UPDATE reports
+      SET status = ?, reviewed_at = ?, reviewer_note = ?
+      WHERE id = ?
+    `).run(status, Date.now(), reviewerNote || null, reportId);
+    if (!result.changes) return json(res, 404, { error: 'Report not found' });
+    return json(res, 200, { ok: true });
+  }
+
   if (req.method === 'POST' && path === '/api/auth/register') {
     const body = await readBody(req);
     if (!body.email || !body.password || !body.name) {
       return json(res, 400, { error: 'Email, password and name are required' });
     }
+    if (!body.legalDrinkingAgeAccepted) {
+      return json(res, 400, { error: 'Please confirm you are of legal drinking age and agree to follow local laws' });
+    }
     const user = {
       id: id(),
-      email: String(body.email).toLowerCase(),
+      email: validateText(body.email, { label: 'Email', max: 160, required: true }).toLowerCase(),
       passwordHash: hashPassword(String(body.password)),
-      name: String(body.name),
-      role: body.role || 'Student',
-      major: body.major || '',
-      year: body.year || 'Year 1',
-      favoriteWine: body.favoriteWine || 'Red',
-      favoriteGrapes: body.favoriteGrapes || '',
-      bio: body.bio || 'New wine enthusiast.',
-      avatarUrl: body.avatarUrl || `https://ui-avatars.com/api/?name=${encodeURIComponent(body.name)}&background=dd5265&color=fff`
+      name: validateText(body.name, { label: 'Display name', max: 80, required: true }),
+      role: validateText(body.role || 'Student', { label: 'Role', max: 40, required: true }),
+      major: validateText(body.major || '', { label: 'Major', max: 100, required: false }),
+      year: validateText(body.year || 'Year 1', { label: 'Year', max: 40, required: true }),
+      favoriteWine: validateText(body.favoriteWine || 'Red', { label: 'Favorite wine', max: 40, required: true }),
+      favoriteGrapes: validateText(body.favoriteGrapes || '', { label: 'Favorite grapes', max: 120, required: false }),
+      bio: validateText(body.bio || 'New wine enthusiast.', { label: 'Bio', max: 300, required: false }) || 'New wine enthusiast.',
+      avatarUrl: validateImageDataUrl(body.avatarUrl, 'Profile photo') || '/icons/icon.svg'
     };
     try {
       db.prepare(`INSERT INTO users
-        (id, email, password_hash, name, role, major, year, favorite_wine, favorite_grapes, bio, avatar_url, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-        .run(user.id, user.email, user.passwordHash, user.name, user.role, user.major, user.year, user.favoriteWine, user.favoriteGrapes, user.bio, user.avatarUrl, Date.now());
+        (id, email, password_hash, name, role, major, year, favorite_wine, favorite_grapes, bio, avatar_url, legal_age_confirmed_at, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+        .run(user.id, user.email, user.passwordHash, user.name, user.role, user.major, user.year, user.favoriteWine, user.favoriteGrapes, user.bio, user.avatarUrl, Date.now(), Date.now());
     } catch {
       return json(res, 409, { error: 'This email is already registered' });
     }
@@ -363,8 +529,7 @@ const handleApi = async (req, res, path) => {
     if (!user) return;
     const buddyId = path.split('/')[3];
     const body = await readBody(req);
-    const text = String(body.body || '').trim();
-    if (!text) return json(res, 400, { error: 'Message cannot be empty' });
+    const text = validateText(body.body, { label: 'Message', max: 1000, required: true });
     const buddy = db.prepare('SELECT * FROM users WHERE id = ?').get(buddyId);
     if (!buddy) return json(res, 404, { error: 'Buddy not found' });
     if (isBlockedBetween(user.id, buddyId)) return json(res, 403, { error: 'This user is blocked' });
@@ -407,12 +572,17 @@ const handleApi = async (req, res, path) => {
     const user = requireUser(req, res);
     if (!user) return;
     const body = await readBody(req);
-    if (!body.wineName || !body.notes) return json(res, 400, { error: 'Wine name and notes are required' });
+    const wineName = validateText(body.wineName, { label: 'Wine name', max: 120, required: true });
+    const producer = validateText(body.producer || '', { label: 'Producer', max: 120, required: false });
+    const vintage = validateText(body.vintage || '', { label: 'Vintage', max: 20, required: false });
+    const region = validateText(body.region || '', { label: 'Region', max: 120, required: false });
+    const notes = validateText(body.notes, { label: 'Tasting notes', max: 2000, required: true });
+    const imageUrl = validateImageDataUrl(body.imageUrl, 'Tasting note image') || null;
     const noteId = id();
     db.prepare(`INSERT INTO tasting_notes
       (id, user_id, wine_name, producer, vintage, region, rating, notes, image_url, created_at)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-      .run(noteId, user.id, body.wineName, body.producer || '', body.vintage || '', body.region || '', Number(body.rating || 0), body.notes, body.imageUrl || null, Date.now());
+      .run(noteId, user.id, wineName, producer, vintage, region, Number(body.rating || 0), notes, imageUrl, Date.now());
     const note = db.prepare('SELECT * FROM tasting_notes WHERE id = ?').get(noteId);
     return json(res, 201, { note: noteDto(note) });
   }
@@ -424,7 +594,7 @@ const handleApi = async (req, res, path) => {
     const targetType = String(body.targetType || '').trim();
     const targetId = String(body.targetId || '').trim();
     const reason = String(body.reason || '').trim();
-    const details = String(body.details || '').trim();
+    const details = validateText(body.details || '', { label: 'Report details', max: 1000, required: false });
     const allowedReasons = new Set(['spam', 'harassment', 'hate_abuse', 'sexual_inappropriate', 'underage_alcohol', 'other']);
     if (!targetType || !targetId || !allowedReasons.has(reason)) {
       return json(res, 400, { error: 'A valid report target and reason are required' });
@@ -499,6 +669,7 @@ const serveStatic = (req, res, pathname) => {
 
 createServer(async (req, res) => {
   try {
+    applyCors(req, res);
     const url = new URL(req.url || '/', `http://${req.headers.host}`);
     if (url.pathname.startsWith('/api/')) {
       return await handleApi(req, res, url.pathname);
@@ -506,8 +677,9 @@ createServer(async (req, res) => {
     if (shouldServeStatic) return serveStatic(req, res, url.pathname);
     return json(res, 200, { ok: true, message: 'PolyWine API is running. Start Vite for the web UI.' });
   } catch (error) {
-    console.error(error);
-    return json(res, 500, { error: 'Internal server error' });
+    const status = error?.statusCode || 500;
+    if (status >= 500) console.error(error);
+    return json(res, status, { error: status >= 500 ? 'Internal server error' : error.message });
   }
 }).listen(port, () => {
   console.log(`PolyWine API listening on http://localhost:${port}`);

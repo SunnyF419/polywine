@@ -20,7 +20,7 @@ AI food pairing, wine label scanning, and tasting note polishing are planned / e
 - Frontend: React, TypeScript, Vite, React Router
 - Backend: Node HTTP server
 - Database: SQLite via Node's built-in `node:sqlite`
-- AI: Gemini through Firebase AI Logic
+- Planned / experimental AI: Gemini through Firebase AI Logic, disabled by default
 
 ## Run Locally
 
@@ -37,6 +37,7 @@ Prerequisite: Node.js 24+
 3. Put your Firebase web app config and public legal/support URLs in `.env.local`:
    ```bash
    VITE_AI_FEATURES_ENABLED=false
+   VITE_API_BASE_URL=
    VITE_PRIVACY_POLICY_URL=https://example.com/privacy
    VITE_TERMS_URL=https://example.com/terms
    VITE_SUPPORT_URL=https://example.com/support
@@ -60,9 +61,11 @@ Prerequisite: Node.js 24+
    npm run dev
    ```
 
-The frontend runs at `http://localhost:3000` and proxies API requests to `http://localhost:8787`.
+The frontend runs at `http://localhost:3000` and proxies API requests to `http://localhost:8787`. Keep `VITE_API_BASE_URL` empty for local web development. For Capacitor/TestFlight builds, set `VITE_API_BASE_URL` to your production HTTPS API origin.
 
-Seed accounts are created automatically on first run. You can sign in with any seeded email such as `sarah@polyu.edu.hk` using password `polywine123`.
+Local demo accounts are development-only. They are created only when seeding is allowed (`NODE_ENV` is not `production`, or `ENABLE_SEED=true`), `SEED_DEMO_PASSWORD` is set, and the local database is empty. Production must keep `ENABLE_SEED` unset or `false`; do not publish demo credentials in the app or marketing copy.
+
+For App Store Review, create a dedicated reviewer account in the production environment and provide those credentials only in App Store Connect Review Notes.
 
 ## Legal and Safety Setup
 
@@ -131,6 +134,28 @@ npm start
 ```
 
 After building, the Node server serves both the API and the static website. Deploy the folder to a Node host such as Render, Railway, Fly.io, or a VPS. Make sure the host provides persistent storage for the `data/polywine.sqlite` database, or replace SQLite with a managed database before heavy production use.
+
+Production environment minimum:
+
+```bash
+NODE_ENV=production
+ENABLE_SEED=false
+SEED_DEMO_PASSWORD=
+VITE_AI_FEATURES_ENABLED=false
+VITE_API_BASE_URL=https://your-api-domain.example
+```
+
+## iOS / TestFlight with Capacitor
+
+This project uses Capacitor as a thin iOS container around the Vite build.
+
+```bash
+npm run build
+npx cap sync ios
+npx cap open ios
+```
+
+Xcode, Apple Developer Program membership, a real bundle identifier, signing team, App Store icon set, launch screen polish, screenshots, and App Store Connect metadata must be completed on macOS before TestFlight upload.
 
 For a public launch, enable Firebase App Check for Firebase AI Logic before opening the planned AI features to real users.
 

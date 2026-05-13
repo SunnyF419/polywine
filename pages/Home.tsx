@@ -63,7 +63,7 @@ export const Home: React.FC = () => {
         </Link>
       </div>
 
-      {/* Recent Activity (Mock) */}
+      {/* Recent Activity */}
       <div>
         <h2 className="text-lg font-bold text-slate-200 mb-4">{t('communitySips')}</h2>
         {status && (
@@ -74,7 +74,7 @@ export const Home: React.FC = () => {
         <div className="space-y-3">
           {feed.slice(0, 3).map((item) => (
             <div key={item.id} className="flex items-center space-x-3 bg-slate-900/50 p-3 rounded-lg border border-slate-800">
-              <img src={item.author?.avatarUrl || 'https://picsum.photos/seed/wine/40/40'} alt="Avatar" className="w-10 h-10 rounded-full object-cover" />
+              <img src={item.author?.avatarUrl || '/icons/icon.svg'} alt="Avatar" className="w-10 h-10 rounded-full object-cover" />
               <div className="flex-1 min-w-0">
                 <p className="text-sm font-medium text-slate-200 truncate">{item.author?.name || t('member')} {t('tasted')} <span className="text-wine-400">{item.wineName}</span></p>
                 <p className="text-xs text-slate-500 truncate">"{item.notes}"</p>

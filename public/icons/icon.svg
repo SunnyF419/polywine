@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" role="img" aria-labelledby="title">
+  <title>PolyWine icon</title>
+  <rect width="1024" height="1024" rx="220" fill="#020617"/>
+  <path d="M350 170h324l-38 377c-8 78-59 143-129 170v105h78c31 0 56 25 56 56s-25 56-56 56H439c-31 0-56-25-56-56s25-56 56-56h78V717c-70-27-121-92-129-170L350 170z" fill="#dd5265"/>
+  <path d="M423 255h178l-18 174c-4 36-35 64-72 64h-7c-37 0-68-28-72-64l-9-174z" fill="#020617"/>
+  <path d="M422 405c69 23 121 24 185 0l-10 101c-5 47-44 83-91 83s-86-36-91-83l-10-101z" fill="#f8d2d7"/>
+</svg>

@@ -4,6 +4,7 @@ import { UserProfile, WineType } from '../types';
 import { authApi, tastingApi } from '../services/apiClient';
 import { useI18n } from '../i18n';
 import { legalLinks, openLegalLink } from '../services/legalLinks';
+import { isAiFeaturesEnabled } from '../services/featureFlags';
 
 export const Profile: React.FC = () => {
   const { t, lang, setLang } = useI18n();
@@ -27,9 +28,10 @@ export const Profile: React.FC = () => {
   const [loginPassword, setLoginPassword] = useState('');
   
   // Register State
-  const [formData, setFormData] = useState<Partial<UserProfile> & { email: string; password: string }>({
+  const [formData, setFormData] = useState<Partial<UserProfile> & { email: string; password: string; legalDrinkingAgeAccepted: boolean }>({
     email: '',
     password: '',
+    legalDrinkingAgeAccepted: false,
     name: '',
     role: 'Student',
     major: '',
@@ -179,7 +181,9 @@ export const Profile: React.FC = () => {
     <div className="space-y-3">
       <ToggleRow title={t('buddyRequests')} active={notificationPrefs.buddyRequests} onClick={() => toggleNotification('buddyRequests')} />
       <ToggleRow title={t('buddyMessages')} active={notificationPrefs.buddyMessages} onClick={() => toggleNotification('buddyMessages')} />
-      <ToggleRow title={t('aiResults')} active={notificationPrefs.aiResults} onClick={() => toggleNotification('aiResults')} />
+      {isAiFeaturesEnabled && (
+        <ToggleRow title={t('aiResults')} active={notificationPrefs.aiResults} onClick={() => toggleNotification('aiResults')} />
+      )}
       <p className="text-xs text-slate-600 pt-2">{t('savedLocally')}</p>
     </div>
   );
@@ -487,6 +491,27 @@ export const Profile: React.FC = () => {
                 onChange={e => setFormData({...formData, favoriteGrapes: e.target.value})}
               />
             </div>
+
+            <label className="flex items-start gap-3 rounded-xl border border-slate-800 bg-slate-900 p-4 text-left">
+              <input
+                type="checkbox"
+                checked={formData.legalDrinkingAgeAccepted}
+                onChange={e => setFormData({ ...formData, legalDrinkingAgeAccepted: e.target.checked })}
+                required
+                className="mt-1 h-4 w-4 accent-wine-600"
+              />
+              <span className="text-xs leading-relaxed text-slate-400">
+                {t('legalDrinkingAgeConfirm')}
+                {' '}
+                <button
+                  type="button"
+                  onClick={() => openLegalLink(legalLinks.alcoholDisclaimer)}
+                  className="font-semibold text-wine-300"
+                >
+                  {t('readDisclaimer')}
+                </button>
+              </span>
+            </label>
           </div>
         )}
 

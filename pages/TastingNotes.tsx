@@ -53,8 +53,8 @@ export const TastingNotes: React.FC = () => {
           notes: prev.notes || data.description || ''
         }));
       }
-    } catch (e) {
-      console.error("Analysis failed", e);
+    } catch {
+      setMessage(t('aiScanFailed'));
     } finally {
       setAnalyzing(false);
     }
@@ -71,8 +71,8 @@ export const TastingNotes: React.FC = () => {
       const { polishTastingNote } = await import('../services/geminiService');
       const polished = await polishTastingNote(form.notes, form.wineName);
       if (polished) setForm(prev => ({ ...prev, notes: polished }));
-    } catch (e) {
-      console.error("Polish failed", e);
+    } catch {
+      setMessage(t('aiPolishFailed'));
     } finally {
       setPolishing(false);
     }
