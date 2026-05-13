@@ -1,21 +1,42 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Search, Camera, ArrowRight, Flag } from 'lucide-react';
-import { communityApi, ReportReason, safetyApi } from '../services/apiClient';
-import { TastingNote } from '../types';
+import { authApi, communityApi, ReportReason, safetyApi } from '../services/apiClient';
+import { TastingNote, UserProfile } from '../types';
 import { useI18n } from '../i18n';
 import { isAiFeaturesEnabled } from '../services/featureFlags';
 import { ReportModal } from '../components/ReportModal';
 
 export const Home: React.FC = () => {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const [feed, setFeed] = useState<TastingNote[]>([]);
   const [status, setStatus] = useState('');
   const [reportTarget, setReportTarget] = useState<TastingNote | null>(null);
+  const [currentUser, setCurrentUser] = useState<UserProfile | null>(null);
 
   useEffect(() => {
     communityApi.feed().then(setFeed).catch(() => setFeed([]));
   }, []);
+
+  useEffect(() => {
+    if (!localStorage.getItem(authApi.tokenKey)) {
+      setCurrentUser(null);
+      return;
+    }
+    authApi.me()
+      .then(setCurrentUser)
+      .catch(() => {
+        authApi.logout();
+        setCurrentUser(null);
+      });
+  }, []);
+
+  const profileName = currentUser?.name?.trim()
+    || currentUser?.email?.split('@')[0]?.trim()
+    || '';
+  const greeting = profileName
+    ? `${t('goodEvening')}${lang === 'zh' ? '，' : ', '}${profileName}`
+    : t('goodEvening');
 
   const submitReport = async (reason: ReportReason, details: string) => {
     if (!reportTarget) return;
@@ -32,7 +53,7 @@ export const Home: React.FC = () => {
       {/* Hero Section */}
       <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-wine-900 to-slate-900 p-6 border border-wine-800/30 shadow-lg shadow-wine-900/20">
         <div className="relative z-10">
-          <h1 className="text-2xl font-bold text-white mb-2">{t('goodEvening')}, Alex</h1>
+          <h1 className="text-2xl font-bold text-white mb-2">{greeting}</h1>
           <p className="text-wine-200 text-sm mb-6">{t('discoverBottle')}</p>
           
           <Link to="/pairing" className="inline-flex items-center space-x-2 bg-white text-wine-900 px-4 py-2 rounded-full font-semibold text-sm hover:bg-wine-50 transition-colors">
