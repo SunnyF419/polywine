@@ -13,7 +13,16 @@ const publicDir = join(rootDir, 'dist');
 const port = Number(process.env.PORT || 8787);
 const maxBodyBytes = Number(process.env.MAX_BODY_BYTES || 10 * 1024 * 1024);
 const shouldServeStatic = process.env.NODE_ENV === 'production' || existsSync(publicDir);
-const corsOrigins = (process.env.CORS_ORIGIN || 'https://polywine.vercel.app,capacitor://localhost,ionic://localhost,http://localhost:3000')
+const corsOrigins = (process.env.CORS_ORIGIN || [
+  'https://polywine.vercel.app',
+  'capacitor://localhost',
+  'ionic://localhost',
+  'http://localhost:3000',
+  'http://localhost:5173',
+  'http://localhost:4173',
+  'http://127.0.0.1:5173',
+  'http://127.0.0.1:4173'
+].join(','))
   .split(',')
   .map((origin) => origin.trim())
   .filter(Boolean);
@@ -155,13 +164,22 @@ const json = (res, status, payload) => {
 
 const applyCors = (req, res) => {
   const origin = req.headers.origin;
-  const allowedOrigin = origin && (corsOrigins.includes(origin) || corsOrigins.includes('*'))
-    ? origin
-    : corsOrigins[0];
-  res.setHeader('Access-Control-Allow-Origin', allowedOrigin);
   res.setHeader('Vary', 'Origin');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Admin-Token');
+  if (!origin || (!corsOrigins.includes(origin) && !corsOrigins.includes('*'))) {
+    return false;
+  }
+  res.setHeader('Access-Control-Allow-Origin', origin);
+  res.setHeader('Access-Control-Allow-Credentials', 'true');
   res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PATCH,PUT,DELETE,OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type,Authorization,X-Admin-Token');
+  return true;
+};
+
+const handleOptions = (req, res) => {
+  applyCors(req, res);
+  res.setHeader('Access-Control-Max-Age', '86400');
+  res.writeHead(204);
+  res.end();
 };
 
 const validationError = (message) => {
@@ -346,8 +364,6 @@ const requireUser = (req, res) => {
 };
 
 const handleApi = async (req, res, path) => {
-  if (req.method === 'OPTIONS') return json(res, 204, {});
-
   if (req.method === 'GET' && path === '/api/health') {
     return json(res, 200, { ok: true, app: 'polywine' });
   }
@@ -671,6 +687,9 @@ createServer(async (req, res) => {
   try {
     applyCors(req, res);
     const url = new URL(req.url || '/', `http://${req.headers.host}`);
+    if (url.pathname.startsWith('/api/') && req.method === 'OPTIONS') {
+      return handleOptions(req, res);
+    }
     if (url.pathname.startsWith('/api/')) {
       return await handleApi(req, res, url.pathname);
     }
