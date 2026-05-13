@@ -1,0 +1,7 @@
+{
+  "name": "PolyWine",
+  "description": "A social wine tasting and journaling companion for HK PolyU enthusiasts. Find buddies, log tastings, and participate in a safer campus wine community.",
+  "requestFramePermissions": [
+    "camera"
+  ]
+}
