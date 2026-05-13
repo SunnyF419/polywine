@@ -1,8 +1,9 @@
-import React, { useState, useRef } from 'react';
-import { Camera, Star, Save, Wand2, Loader2 } from 'lucide-react';
+import React, { useEffect, useState, useRef } from 'react';
+import { Camera, Star, Save, Wand2, Loader2, CalendarDays } from 'lucide-react';
 import { tastingApi } from '../services/apiClient';
 import { useI18n } from '../i18n';
 import { isAiFeaturesEnabled } from '../services/featureFlags';
+import { TastingNote } from '../types';
 
 export const TastingNotes: React.FC = () => {
   const { t } = useI18n();
@@ -11,6 +12,9 @@ export const TastingNotes: React.FC = () => {
   const [polishing, setPolishing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState('');
+  const [myNotes, setMyNotes] = useState<TastingNote[]>([]);
+  const [loadingNotes, setLoadingNotes] = useState(false);
+  const [notesError, setNotesError] = useState('');
   
   const [form, setForm] = useState({
     wineName: '',
@@ -21,6 +25,23 @@ export const TastingNotes: React.FC = () => {
   });
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const loadMyNotes = async () => {
+    setLoadingNotes(true);
+    setNotesError('');
+    try {
+      const notes = await tastingApi.list();
+      setMyNotes(notes);
+    } catch (err: any) {
+      setNotesError(err.message === 'Authentication required' ? t('signInBeforeSave') : err.message || t('loadNotesFailed'));
+    } finally {
+      setLoadingNotes(false);
+    }
+  };
+
+  useEffect(() => {
+    loadMyNotes();
+  }, []);
 
   const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -86,7 +107,7 @@ export const TastingNotes: React.FC = () => {
     setSaving(true);
     setMessage('');
     try {
-      await tastingApi.create({
+      const newNote = await tastingApi.create({
         wineName: form.wineName,
         vintage: form.vintage,
         region: form.region,
@@ -94,11 +115,12 @@ export const TastingNotes: React.FC = () => {
         notes: form.notes,
         imageUrl: imagePreview || undefined
       });
+      setMyNotes(prev => [newNote, ...prev.filter(note => note.id !== newNote.id)]);
       setMessage(t('savedJournal'));
       setForm({ wineName: '', vintage: '', region: '', rating: 0, notes: '' });
       setImagePreview(null);
     } catch (err: any) {
-      setMessage(err.message === 'Authentication required' ? t('signInBeforeSave') : t('saveFailed'));
+      setMessage(err.message === 'Authentication required' ? t('signInBeforeSave') : err.message || t('saveFailed'));
     } finally {
       setSaving(false);
     }
@@ -238,6 +260,55 @@ export const TastingNotes: React.FC = () => {
             <span>{saving ? t('saving') : t('saveJournal')}</span>
         </button>
       </div>
+
+      <section className="mt-10">
+        <div className="flex items-center justify-between mb-4">
+          <h3 className="text-xl font-bold text-white">{t('myJournal')}</h3>
+          {loadingNotes && <Loader2 className="animate-spin text-slate-500" size={18} />}
+        </div>
+
+        {notesError && (
+          <div className="mb-4 text-sm text-red-200 bg-red-950/40 border border-red-900 rounded-xl p-3">
+            {notesError}
+          </div>
+        )}
+
+        {!loadingNotes && !notesError && myNotes.length === 0 && (
+          <div className="rounded-2xl border border-slate-800 bg-slate-900 p-5 text-sm text-slate-400">
+            {t('noMyNotes')}
+          </div>
+        )}
+
+        <div className="space-y-4">
+          {myNotes.map(note => (
+            <article key={note.id} className="rounded-2xl border border-slate-800 bg-slate-900 overflow-hidden">
+              {note.imageUrl && (
+                <img src={note.imageUrl} alt={note.wineName} className="h-44 w-full object-cover" />
+              )}
+              <div className="p-4 space-y-3">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <h4 className="text-lg font-bold text-white truncate">{note.wineName}</h4>
+                    <p className="text-sm text-slate-500 truncate">
+                      {[note.vintage, note.region].filter(Boolean).join(' / ') || t('manualJournalEntry')}
+                    </p>
+                  </div>
+                  <div className="flex shrink-0 items-center text-yellow-500" aria-label={`${note.rating} out of 5`}>
+                    {[1, 2, 3, 4, 5].map(star => (
+                      <Star key={star} size={14} fill={star <= note.rating ? 'currentColor' : 'none'} className={star <= note.rating ? 'text-yellow-500' : 'text-slate-700'} />
+                    ))}
+                  </div>
+                </div>
+                <p className="text-sm leading-relaxed text-slate-300 whitespace-pre-wrap">{note.notes}</p>
+                <div className="flex items-center gap-2 text-xs text-slate-500">
+                  <CalendarDays size={14} />
+                  <span>{new Date(note.timestamp).toLocaleDateString()}</span>
+                </div>
+              </div>
+            </article>
+          ))}
+        </div>
+      </section>
     </div>
   );
 };

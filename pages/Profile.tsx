@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { User, Mail, Lock, GraduationCap, Wine, Camera, LogOut, Award, ChevronRight, Settings, Bell, Shield, X, Check, Trash2, Loader2, FileText, LifeBuoy, Users, AlertTriangle } from 'lucide-react';
+import { User, Mail, Lock, GraduationCap, Wine, Camera, LogOut, Award, ChevronRight, Settings, Bell, Shield, X, Check, Trash2, Loader2, FileText, LifeBuoy, Users, AlertTriangle, Pencil } from 'lucide-react';
 import { UserProfile, WineType } from '../types';
 import { authApi, tastingApi } from '../services/apiClient';
 import { useI18n } from '../i18n';
@@ -16,6 +16,10 @@ export const Profile: React.FC = () => {
   const [activePanel, setActivePanel] = useState<'settings' | 'notifications' | 'privacy' | null>(null);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [deletingAccount, setDeletingAccount] = useState(false);
+  const [editingProfile, setEditingProfile] = useState(false);
+  const [savingProfile, setSavingProfile] = useState(false);
+  const [profileDraft, setProfileDraft] = useState<Partial<UserProfile>>({});
+  const [profileMessage, setProfileMessage] = useState('');
   const [compactCards, setCompactCards] = useState(() => localStorage.getItem('polyu_wine_compact_cards') === 'true');
   const [notificationPrefs, setNotificationPrefs] = useState(() => ({
     buddyRequests: localStorage.getItem('polyu_wine_notify_requests') !== 'false',
@@ -43,6 +47,7 @@ export const Profile: React.FC = () => {
   });
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const profileFileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (!localStorage.getItem(authApi.tokenKey)) return;
@@ -118,6 +123,48 @@ export const Profile: React.FC = () => {
         setFormData(prev => ({ ...prev, avatarUrl: reader.result as string }));
       };
       reader.readAsDataURL(file);
+    }
+  };
+
+  const startEditProfile = () => {
+    if (!currentUser) return;
+    setProfileDraft({
+      name: currentUser.name,
+      role: currentUser.role,
+      major: currentUser.major || '',
+      year: currentUser.year || 'Year 1',
+      favoriteWine: currentUser.favoriteWine,
+      favoriteGrapes: currentUser.favoriteGrapes || '',
+      bio: currentUser.bio || '',
+      avatarUrl: currentUser.avatarUrl || '/icons/icon.svg'
+    });
+    setProfileMessage('');
+    setError('');
+    setEditingProfile(true);
+  };
+
+  const handleProfileImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      setProfileDraft(prev => ({ ...prev, avatarUrl: reader.result as string }));
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleSaveProfile = async () => {
+    setSavingProfile(true);
+    setProfileMessage('');
+    try {
+      const updated = await authApi.updateProfile(profileDraft);
+      setCurrentUser(updated);
+      setEditingProfile(false);
+      setProfileMessage(t('profileUpdated'));
+    } catch (err: any) {
+      setProfileMessage(err.message || t('profileUpdateFailed'));
+    } finally {
+      setSavingProfile(false);
     }
   };
 
@@ -252,6 +299,20 @@ export const Profile: React.FC = () => {
           </div>
         </div>
 
+        <button
+          onClick={startEditProfile}
+          className="w-full rounded-xl bg-slate-900 border border-slate-800 py-3 font-semibold text-slate-100 hover:bg-slate-800/70 transition-colors flex items-center justify-center space-x-2"
+        >
+          <Pencil size={18} />
+          <span>{t('editProfile')}</span>
+        </button>
+
+        {profileMessage && !editingProfile && (
+          <div className="p-3 bg-slate-900 border border-slate-800 rounded-xl text-sm text-slate-300">
+            {profileMessage}
+          </div>
+        )}
+
         {/* Stats / Info */}
         <div className="grid grid-cols-2 gap-4">
           <div className="bg-slate-900 p-4 rounded-2xl border border-slate-800 shadow-sm">
@@ -326,6 +387,146 @@ export const Profile: React.FC = () => {
           <Trash2 size={18} />
           <span>{t('deleteAccount')}</span>
         </button>
+
+        {editingProfile && (
+          <div className="fixed inset-0 z-[92] bg-black/60 flex items-end justify-center">
+            <div className="w-full max-w-lg bg-slate-950 border-t border-slate-800 rounded-t-3xl max-h-[90vh] overflow-hidden shadow-2xl">
+              <div className="p-4 border-b border-slate-800 flex items-center justify-between">
+                <h3 className="text-lg font-bold text-white">{t('editProfile')}</h3>
+                <button
+                  onClick={() => setEditingProfile(false)}
+                  className="p-2 rounded-full bg-slate-900 text-slate-400"
+                  disabled={savingProfile}
+                >
+                  <X size={18} />
+                </button>
+              </div>
+
+              <div className="p-4 overflow-y-auto no-scrollbar max-h-[70vh] space-y-4">
+                <div className="flex justify-center">
+                  <button
+                    type="button"
+                    onClick={() => profileFileInputRef.current?.click()}
+                    className="relative w-24 h-24 rounded-full bg-slate-900 border-2 border-dashed border-slate-700 flex items-center justify-center overflow-hidden"
+                  >
+                    {profileDraft.avatarUrl ? (
+                      <img src={profileDraft.avatarUrl} alt="Profile preview" className="w-full h-full object-cover" />
+                    ) : (
+                      <Camera className="text-slate-500" />
+                    )}
+                    <div className="absolute bottom-0 inset-x-0 bg-black/60 py-1 text-[10px] font-semibold text-white">
+                      {t('changeAvatar')}
+                    </div>
+                  </button>
+                  <input type="file" ref={profileFileInputRef} onChange={handleProfileImageUpload} accept="image/*" className="hidden" />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-slate-400 mb-1 uppercase tracking-wider">{t('displayName')}</label>
+                  <input
+                    value={profileDraft.name || ''}
+                    onChange={e => setProfileDraft(prev => ({ ...prev, name: e.target.value }))}
+                    className="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-3 text-white outline-none focus:border-wine-500"
+                    required
+                  />
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-medium text-slate-400 mb-1 uppercase tracking-wider">{t('role')}</label>
+                    <select
+                      value={profileDraft.role || 'Student'}
+                      onChange={e => setProfileDraft(prev => ({ ...prev, role: e.target.value as UserProfile['role'] }))}
+                      className="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-3 text-white outline-none focus:border-wine-500"
+                    >
+                      <option value="Student">Student</option>
+                      <option value="Staff">Staff</option>
+                      <option value="Alumni">Alumni</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-400 mb-1 uppercase tracking-wider">{t('year')}</label>
+                    <select
+                      value={profileDraft.year || 'Year 1'}
+                      onChange={e => setProfileDraft(prev => ({ ...prev, year: e.target.value }))}
+                      className="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-3 text-white outline-none focus:border-wine-500"
+                    >
+                      <option value="Year 1">Year 1</option>
+                      <option value="Year 2">Year 2</option>
+                      <option value="Year 3">Year 3</option>
+                      <option value="Year 4">Year 4</option>
+                      <option value="Graduated">Graduated</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-slate-400 mb-1 uppercase tracking-wider">{t('major')}</label>
+                  <input
+                    value={profileDraft.major || ''}
+                    onChange={e => setProfileDraft(prev => ({ ...prev, major: e.target.value }))}
+                    className="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-3 text-white outline-none focus:border-wine-500"
+                  />
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-medium text-slate-400 mb-1 uppercase tracking-wider">{t('favoriteWineType')}</label>
+                    <select
+                      value={profileDraft.favoriteWine || WineType.RED}
+                      onChange={e => setProfileDraft(prev => ({ ...prev, favoriteWine: e.target.value as WineType }))}
+                      className="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-3 text-white outline-none focus:border-wine-500"
+                    >
+                      {Object.values(WineType).map(type => <option key={type} value={type}>{type}</option>)}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-400 mb-1 uppercase tracking-wider">{t('favoriteGrapes')}</label>
+                    <input
+                      value={profileDraft.favoriteGrapes || ''}
+                      onChange={e => setProfileDraft(prev => ({ ...prev, favoriteGrapes: e.target.value }))}
+                      className="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-3 text-white outline-none focus:border-wine-500"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-slate-400 mb-1 uppercase tracking-wider">{t('bioLabel')}</label>
+                  <textarea
+                    rows={4}
+                    value={profileDraft.bio || ''}
+                    onChange={e => setProfileDraft(prev => ({ ...prev, bio: e.target.value }))}
+                    className="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-3 text-white outline-none focus:border-wine-500 text-sm leading-relaxed"
+                  />
+                </div>
+
+                {profileMessage && (
+                  <div className="p-3 bg-slate-900 border border-slate-800 rounded-xl text-sm text-slate-300">
+                    {profileMessage}
+                  </div>
+                )}
+              </div>
+
+              <div className="p-4 border-t border-slate-800 grid grid-cols-2 gap-3">
+                <button
+                  onClick={() => setEditingProfile(false)}
+                  disabled={savingProfile}
+                  className="rounded-xl bg-slate-900 border border-slate-800 py-3 font-bold text-slate-200 disabled:opacity-60"
+                >
+                  {t('cancel')}
+                </button>
+                <button
+                  onClick={handleSaveProfile}
+                  disabled={savingProfile}
+                  className="rounded-xl bg-white py-3 font-bold text-slate-950 disabled:bg-slate-800 disabled:text-slate-500 flex items-center justify-center space-x-2"
+                >
+                  {savingProfile && <Loader2 className="animate-spin" size={18} />}
+                  <span>{savingProfile ? t('saving') : t('saveProfile')}</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
 
         {activePanel && (
           <div className="fixed inset-0 z-[90] bg-black/60 flex items-end justify-center">

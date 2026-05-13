@@ -65,6 +65,13 @@ export const authApi = {
     const data = await request<{ user: UserProfile }>('/api/me');
     return data.user;
   },
+  async updateProfile(profile: Partial<UserProfile>) {
+    const data = await request<{ user: UserProfile }>('/api/me/profile', {
+      method: 'PATCH',
+      body: JSON.stringify(profile)
+    });
+    return data.user;
+  },
   async deleteAccount() {
     await request<{ ok: true }>('/api/me', {
       method: 'DELETE'

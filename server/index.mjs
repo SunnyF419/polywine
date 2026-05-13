@@ -226,6 +226,17 @@ const validateImageDataUrl = (value, label) => {
   return image;
 };
 
+const profileRoleOptions = new Set(['Student', 'Staff', 'Alumni']);
+const profileYearOptions = new Set(['Year 1', 'Year 2', 'Year 3', 'Year 4', 'Graduated']);
+const profileWineOptions = new Set(['Red', 'White', 'Rosé', 'Sparkling', 'Dessert', 'Fortified']);
+
+const validateProfileImage = (value) => {
+  const avatarUrl = String(value || '').trim();
+  if (!avatarUrl) return '/icons/icon.svg';
+  if (avatarUrl === '/icons/icon.svg') return avatarUrl;
+  return validateImageDataUrl(avatarUrl, 'Profile photo');
+};
+
 const requireAdmin = (req, res) => {
   if (!adminToken) {
     json(res, 503, { error: 'Admin moderation is not configured' });
@@ -478,6 +489,42 @@ const handleApi = async (req, res, path) => {
     const user = requireUser(req, res);
     if (!user) return;
     return json(res, 200, { user: publicUser(user) });
+  }
+
+  if (req.method === 'PATCH' && path === '/api/me/profile') {
+    const user = requireUser(req, res);
+    if (!user) return;
+    const body = await readBody(req);
+    const profile = {
+      name: validateText(body.name, { label: 'Display name', max: 80, required: true }),
+      role: validateText(body.role || user.role || 'Student', { label: 'Role', max: 40, required: true }),
+      major: validateText(body.major || '', { label: 'Major', max: 100, required: false }),
+      year: validateText(body.year || user.year || 'Year 1', { label: 'Year', max: 40, required: true }),
+      favoriteWine: validateText(body.favoriteWine || user.favorite_wine || 'Red', { label: 'Favorite wine', max: 40, required: true }),
+      favoriteGrapes: validateText(body.favoriteGrapes || '', { label: 'Favorite grapes', max: 120, required: false }),
+      bio: validateText(body.bio || '', { label: 'Bio', max: 300, required: false }) || 'New wine enthusiast.',
+      avatarUrl: validateProfileImage(body.avatarUrl || user.avatar_url)
+    };
+    if (!profileRoleOptions.has(profile.role)) return json(res, 400, { error: 'Role is not supported' });
+    if (!profileYearOptions.has(profile.year)) return json(res, 400, { error: 'Year is not supported' });
+    if (!profileWineOptions.has(profile.favoriteWine)) return json(res, 400, { error: 'Favorite wine is not supported' });
+    db.prepare(`
+      UPDATE users
+      SET name = ?, role = ?, major = ?, year = ?, favorite_wine = ?, favorite_grapes = ?, bio = ?, avatar_url = ?
+      WHERE id = ?
+    `).run(
+      profile.name,
+      profile.role,
+      profile.major,
+      profile.year,
+      profile.favoriteWine,
+      profile.favoriteGrapes,
+      profile.bio,
+      profile.avatarUrl,
+      user.id
+    );
+    const updated = db.prepare('SELECT * FROM users WHERE id = ?').get(user.id);
+    return json(res, 200, { user: publicUser(updated) });
   }
 
   if (req.method === 'DELETE' && path === '/api/me') {
